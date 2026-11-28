@@ -10,7 +10,7 @@ written out as a real `.jpg`. The DCT and colour stages are parallelised with **
 **Headline results** on the 24-image Kodak set:
 * At equal quality, files are **0.1–1.0 % smaller** than libjpeg's, with **equal or slightly higher PSNR** (up to +0.08 dB).
 * The output opens in libjpeg-turbo, Pillow and Chromium with **zero warnings**.
-* The DCT stage is **10.4× faster** on 20 threads.
+* The DCT stage is **10.8× faster** on 20 threads.
 
 ```
 $ jfs encode kodim23.ppm kodim23.jpg -q 75
@@ -43,7 +43,7 @@ out.ppm: 768x512, 3 channel(s)
 
 ### Size and quality vs libjpeg
 
-24 Kodak images (768×512), 4:2:0, the same quality setting as libjpeg-turbo 3.0.4 (`jpeg_set_quality`). A
+24 Kodak images (18 landscape 768×512, 6 portrait 512×768), 4:2:0, the same quality setting as libjpeg-turbo 3.0.4 (`jpeg_set_quality`). A
 test asserts that this produces **byte-identical quantisation tables**. PSNR is RGB PSNR against the
 original, measured after decoding **both** files with libjpeg so the decoder is the same, then averaged over
 the images. bpp = bits per pixel of the whole file.
@@ -95,27 +95,27 @@ from both encoders are in [`results/samples/`](results/samples).
 ### Encoder speed and OpenMP scaling
 
 **CPU:** Intel Core i9-13900H (6 P-cores with Hyper-Threading + 8 E-cores = 20 threads), WSL2 Ubuntu 24.04,
-GCC 13.3 `-O3`. **Image:** a 3072×3072 mosaic of the Kodak images, quality 75, 4:2:0, standard tables.
+GCC 13.3 `-O3`. **Image:** a 3072×3072 mosaic of all 24 Kodak images (portrait ones rotated to fit the landscape tiles), quality 75, 4:2:0, standard tables.
 Median of 15 runs, in milliseconds.
 
 | Configuration | colour conv. | **DCT + quant** | DCT speed-up | entropy coding | total | total speed-up |
 |---|---:|---:|---:|---:|---:|---:|
-| serial (OpenMP off) | 68.4 | **93.2** | 1.0× | 48.6 | 211.3 | 1.0× |
-| 1 thread | 67.9 | **90.4** | 1.0× | 49.5 | 207.0 | 1.0× |
-| 2 threads | 34.6 | **45.2** | 2.1× | 49.6 | 129.5 | 1.6× |
-| 4 threads | 18.0 | **23.1** | 4.0× | 49.6 | 91.1 | 2.3× |
-| 8 threads | 11.0 | **13.5** | 6.9× | 50.0 | 74.8 | 2.8× |
-| 14 threads | 6.5 | **10.5** | 8.9× | 51.0 | 67.8 | 3.1× |
-| 20 threads | 5.9 | **8.9** | 10.4× | 49.5 | 69.4 | 3.0× |
-| libjpeg-turbo 3.0.4 (built without SIMD) | | | | | 120.8 | |
+| serial (OpenMP off) | 66.3 | **92.5** | 1.0× | 59.4 | 219.4 | 1.0× |
+| 1 thread | 66.6 | **92.1** | 1.0× | 58.2 | 216.7 | 1.0× |
+| 2 threads | 34.1 | **46.8** | 2.0× | 59.0 | 140.3 | 1.6× |
+| 4 threads | 17.4 | **23.3** | 4.0× | 58.4 | 99.0 | 2.2× |
+| 8 threads | 10.9 | **14.2** | 6.5× | 61.1 | 86.6 | 2.5× |
+| 14 threads | 6.4 | **10.5** | 8.8× | 58.8 | 75.5 | 2.9× |
+| 20 threads | 5.5 | **8.6** | 10.8× | 61.2 | 77.9 | 2.8× |
+| libjpeg-turbo 3.0.4 (built without SIMD) | | | | | 141.0 | |
 
 * **The DCT is embarrassingly parallel.** Every 8×8 block is independent, so the loop over blocks scales
-  almost linearly up to the 6 P-cores (6.9× at 8 threads). After that, E-cores and Hyper-Threads add less
-  per thread, reaching 10.4× at 20 threads. `schedule(dynamic, 64)` matters on this hybrid CPU: static
+  almost linearly up to the 6 P-cores (6.5× at 8 threads). After that, E-cores and Hyper-Threads add less
+  per thread, reaching 10.8× at 20 threads. `schedule(dynamic, 64)` matters on this hybrid CPU: static
   scheduling made 8 threads *slower* than 4, because P-cores sat idle waiting for the E-cores' share.
 * **Amdahl's law caps the total at ~3×.** Huffman coding is inherently sequential: each code's bit position
   depends on every code before it, and DC prediction chains across blocks. Once the parallel stages fall
-  below 15 ms, the 50 ms entropy stage is 70 % of the runtime. The standard way around this is to split the
+  below 15 ms, the ~60 ms entropy stage is ~80 % of the runtime. The standard way around this is to split the
   image into **restart intervals** and encode them on separate threads, since each `RSTn` segment
   byte-aligns and resets the DC predictor. The encoder already writes restart markers, so that is the
   natural next step.

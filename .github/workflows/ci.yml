@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libjpeg-turbo8-dev libjpeg-turbo-progs libomp-dev
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+      - name: Build
+        run: cmake --build build -j
+      - name: Test (including libjpeg cross-checks)
+        run: ctest --test-dir build --output-on-failure
+      - name: CLI round trip
+        run: |
+          python3 -c "
+          import struct
+          w, h = 64, 48
+          data = bytes((x * 4) % 256 if c == 0 else (y * 5) % 256 if c == 1 else 128 for y in range(h) for x in range(w) for c in range(3))
+          open('t.ppm', 'wb').write(b'P6\n%d %d\n255\n' % (w, h) + data)"
+          ./build/jfs encode t.ppm t.jpg -q 90 --optimize
+          ./build/jfs decode t.jpg back.ppm
+          djpeg t.jpg > /dev/null
